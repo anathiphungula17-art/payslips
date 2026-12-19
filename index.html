@@ -115,7 +115,208 @@ input[type="file"] { font: inherit; font-size: 14px; max-width: 100%; color: var
 <body>
 <div id="app"></div>
 <script>
-(function () {
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frank Bird Payslip</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 24px; }
+    .app { width: 100%; max-width: 480px; background: #1e293b; border-radius: 16px; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+    h1 { font-size: 1.5rem; margin-top: 0; text-align: center; }
+    p.subtitle { text-align: center; color: #94a3b8; margin-top: -8px; margin-bottom: 24px; }
+    .menu-btn { display: block; width: 100%; padding: 16px; margin-bottom: 12px; border: none; border-radius: 12px; font-size: 1rem; font-weight: 600; cursor: pointer; background: #3b82f6; color: white; }
+    .menu-btn.secondary { background: #334155; }
+    .menu-btn.danger { background: #ef4444; }
+    .menu-btn:active { transform: scale(0.98); }
+    .hidden { display: none !important; }
+    .header-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .back-btn { background: #334155; color: white; border: none; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+    video, img.preview { width: 100%; border-radius: 12px; background: #000; max-height: 420px; object-fit: contain; }
+    .camera-frame { position: relative; margin-bottom: 16px; }
+    .status { font-size: 0.9rem; color: #94a3b8; text-align: center; margin: 12px 0; }
+    .success { color: #22c55e; }
+    input[type="file"] { display: none; }
+  </style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- MAIN MENU -->
+  <section id="menu-screen">
+    <h1>Frank Bird Pay Slip</h1>
+    <p class="subtitle">Capture or upload your payslip</p>
+
+    <button class="menu-btn" onclick="openCamera()">📷 Take Payslip Picture</button>
+
+    <button class="menu-btn secondary" onclick="document.getElementById('gallery-input').click()">
+      🖼️ Upload from Gallery
+    </button>
+
+    <button class="menu-btn secondary" onclick="showSaved()">
+      📄 View Saved Payslip
+    </button>
+  </section>
+
+  <!-- CAMERA SCREEN -->
+  <section id="camera-screen" class="hidden">
+    <div class="header-bar">
+      <button class="back-btn" onclick="closeCamera(); showScreen('menu-screen')">← Menu</button>
+      <strong>Capture Payslip</strong>
+      <span></span>
+    </div>
+
+    <div class="camera-frame">
+      <video id="camera-video" autoplay playsinline></video>
+    </div>
+
+    <button class="menu-btn" onclick="capturePhoto()">📸 Capture Photo</button>
+    <p class="status" id="camera-status"></p>
+  </section>
+
+  <!-- PREVIEW / UPLOAD SCREEN -->
+  <section id="preview-screen" class="hidden">
+    <div class="header-bar">
+      <button class="back-btn" onclick="showScreen('menu-screen')">← Menu</button>
+      <strong>Review Payslip</strong>
+      <span></span>
+    </div>
+
+    <img id="captured-image" class="preview" alt="Captured payslip preview" />
+    <p class="status" id="upload-status"></p>
+
+    <button class="menu-btn" onclick="confirmUpload()">✅ Use This Payslip</button>
+    <button class="menu-btn danger" onclick="retake()">🔄 Retake / Choose Another</button>
+  </section>
+
+  <!-- SAVED SCREEN -->
+  <section id="saved-screen" class="hidden">
+    <div class="header-bar">
+      <button class="back-btn" onclick="showScreen('menu-screen')">← Menu</button>
+      <strong>Saved Payslip</strong>
+      <span></span>
+    </div>
+    <div id="saved-container">
+      <p class="status">No payslip saved yet on this device.</p>
+    </div>
+  </section>
+
+</div>
+
+<!-- Hidden file input for gallery / phone native camera -->
+<input id="gallery-input" type="file" accept="image/*" onchange="handleFileSelect(event)" />
+
+<script>
+  let mediaStream = null;
+  let currentImageData = null;
+
+  function showScreen(id) {
+    document.querySelectorAll('section').forEach(s => s.classList.add('hidden'));
+    document.getElementById(id).classList.remove('hidden');
+  }
+
+  // OPEN LIVE CAMERA
+  async function openCamera() {
+    showScreen('camera-screen');
+    const status = document.getElementById('camera-status');
+    status.textContent = 'Starting camera...';
+
+    try {
+      // Try rear camera first (phones), fallback to any webcam (Mac)
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false
+        });
+      } catch {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+
+      const video = document.getElementById('camera-video');
+      video.srcObject = mediaStream;
+      status.textContent = 'Align the payslip inside the frame.';
+    } catch (err) {
+      status.textContent = 'Camera unavailable. Using file picker instead...';
+      document.getElementById('gallery-input').click();
+    }
+  }
+
+  function closeCamera() {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(t => t.stop());
+      mediaStream = null;
+    }
+  }
+
+  // TAKE SNAPSHOT FROM VIDEO
+  function capturePhoto() {
+    const video = document.getElementById('camera-video');
+    if (!video.videoWidth) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    currentImageData = canvas.toDataURL('image/jpeg', 0.9);
+
+    closeCamera();
+    document.getElementById('captured-image').src = currentImageData;
+    document.getElementById('upload-status').textContent = 'Photo captured. Review before saving.';
+    showScreen('preview-screen');
+  }
+
+  // HANDLE GALLERY / FILE INPUT
+  function handleFileSelect(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      currentImageData = e.target.result;
+      closeCamera();
+      document.getElementById('captured-image').src = currentImageData;
+      document.getElementById('upload-status').textContent = 'Image selected. Review before saving.';
+      showScreen('preview-screen');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // CONFIRM / SAVE LOCALLY
+  function confirmUpload() {
+    if (!currentImageData) return;
+    try {
+      localStorage.setItem('frankBirdPayslip', currentImageData);
+      document.getElementById('upload-status').textContent = '✅ Payslip saved on this device.';
+      document.getElementById('upload-status').className = 'status success';
+    } catch (e) {
+      document.getElementById('upload-status').textContent = '⚠️ Image too large to save locally. Preview works, but connect cloud storage for permanent upload.';
+    }
+  }
+
+  function retake() {
+    currentImageData = null;
+    showScreen('menu-screen');
+  }
+
+  function showSaved() {
+    showScreen('saved-screen');
+    const container = document.getElementById('saved-container');
+    const saved = localStorage.getItem('frankBirdPayslip');
+    if (saved) {
+      container.innerHTML = `<img class="preview" src="${saved}" alt="Saved payslip" />`;
+    } else {
+      container.innerHTML = `<p class="status">No payslip saved yet on this device.</p>`;
+    }
+  }
+</script>
+
+</body>
+</html>
   'use strict';
   var GBP = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
   function money(n) { return GBP.format(n || 0); }
